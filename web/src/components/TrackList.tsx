@@ -3,7 +3,7 @@ import { useIntersection } from '@mantine/hooks'
 import { IconAlertTriangle, IconChevronRight, IconMicrophone2 } from '@tabler/icons-react'
 import { useEffect } from 'react'
 
-import type { TrackSummary } from '../api'
+import { nameOf, type TrackSummary } from '../api'
 import { duration } from '../lyrics'
 import { href } from '../router'
 import { Link } from './Link'
@@ -35,7 +35,8 @@ export function LyricsBadge({
  * tab), and the artist's name opens the artist's tracks.
  */
 function TrackRow({ track, showArtist }: { track: TrackSummary; showArtist: boolean }) {
-  const artist = showArtist ? track.artistName : null
+  const artist = showArtist ? nameOf(track.artistName) : null
+  const album = nameOf(track.albumName)
   return (
     <li className="track-row">
       <span className="track-main">
@@ -43,7 +44,7 @@ function TrackRow({ track, showArtist }: { track: TrackSummary; showArtist: bool
           {track.trackName ?? 'Untitled'}
         </Link>
         <span className="track-meta">
-          {artist && (
+          {artist !== null && (
             <Link
               to={href.artist(artist)}
               className="track-artist"
@@ -52,8 +53,8 @@ function TrackRow({ track, showArtist }: { track: TrackSummary; showArtist: bool
               {artist}
             </Link>
           )}
-          {artist && track.albumName && ' · '}
-          {track.albumName}
+          {artist !== null && album !== null && ' · '}
+          {album}
         </span>
       </span>
       <span className="track-side">
@@ -69,9 +70,10 @@ function TrackRow({ track, showArtist }: { track: TrackSummary; showArtist: bool
 export function ArtistChips({ tracks }: { tracks: TrackSummary[] }) {
   const counts = new Map<string, number>()
   for (const t of tracks) {
-    if (t.artistName) counts.set(t.artistName, (counts.get(t.artistName) ?? 0) + 1)
+    const name = nameOf(t.artistName)
+    if (name !== null) counts.set(name, (counts.get(name) ?? 0) + 1)
   }
-  const artists = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5)
+  const artists = [...counts].toSorted((a, b) => b[1] - a[1]).slice(0, 5)
   if (artists.length === 0) return null
   return (
     <nav className="artist-chips" aria-label="Artists in the results">
@@ -132,7 +134,15 @@ export function TrackList({
         ))}
       </ul>
       <div ref={ref} className="list-end">
-        {error !== null ? (
+        {error === null ? (
+          loadingMore ? (
+            <Loader size="sm" type="dots" />
+          ) : hasMore ? (
+            <Button variant="subtle" color="gray" onClick={loadMore}>
+              Load more
+            </Button>
+          ) : null
+        ) : (
           <Alert
             color="red"
             variant="light"
@@ -146,13 +156,7 @@ export function TrackList({
               </Button>
             </Group>
           </Alert>
-        ) : loadingMore ? (
-          <Loader size="sm" type="dots" />
-        ) : hasMore ? (
-          <Button variant="subtle" color="gray" onClick={loadMore}>
-            Load more
-          </Button>
-        ) : null}
+        )}
       </div>
     </>
   )

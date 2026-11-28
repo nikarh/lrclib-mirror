@@ -60,21 +60,23 @@ export class ApiError extends Error {
 export const PAGE_SIZE = 40
 
 async function get<T>(path: string, params: Record<string, string | number | undefined> = {}) {
-  const search = new URLSearchParams()
+  const searchParams = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') search.set(key, String(value))
+    if (value !== undefined && value !== '') searchParams.set(key, String(value))
   }
-  const query = search.toString()
-  const response = await fetch(query ? `${path}?${query}` : path, {
+  const query = searchParams.toString()
+  const response = await fetch(query === '' ? path : `${path}?${query}`, {
     headers: { Accept: 'application/json' },
   })
   if (!response.ok) {
     let message = `${String(response.status)} ${response.statusText}`
     let kind: string | null = null
     try {
-      const body = (await response.json()) as { message?: unknown; name?: unknown }
-      if (typeof body.message === 'string') message = body.message
-      if (typeof body.name === 'string') kind = body.name
+      const body: unknown = await response.json()
+      if (typeof body === 'object' && body !== null) {
+        if ('message' in body && typeof body.message === 'string') message = body.message
+        if ('name' in body && typeof body.name === 'string') kind = body.name
+      }
     } catch {
       // Not JSON: an unknown route, or a proxy's error page.
     }
@@ -85,6 +87,9 @@ async function get<T>(path: string, params: Record<string, string | number | und
 
 /** A route the server doesn't have (as opposed to a lookup that found nothing). */
 const isMissingRoute = (e: unknown) => e instanceof ApiError && e.status === 404 && e.kind === null
+
+/** A name of a track as the API gives it, null when it has none (missing or empty). */
+export const nameOf = (name: string | null) => (name === '' ? null : name)
 
 export const getTrack = (id: number) => get<Track>(`/api/get/${String(id)}`)
 
@@ -107,34 +112,34 @@ let searchApi: SearchApi = 'mirror'
 
 /** One page of what a search for `q` finds, best first. */
 export async function search(q: string, offset: number): Promise<Page> {
-  for (;;) {
-    try {
-      switch (searchApi) {
-        case 'mirror': {
-          const tracks = await get<TrackSummary[]>('/api/mirror/search', {
-            q,
-            offset,
-            limit: PAGE_SIZE,
-          })
-          return { tracks, more: tracks.length === PAGE_SIZE, limited: false }
-        }
-        case 'v2':
-          if (offset > 0) return { tracks: [], more: false, limited: true }
-          return {
-            tracks: await get<TrackSummary[]>('/api/v2/search', { q }),
-            more: false,
-            limited: true,
-          }
-        case 'v1': {
-          if (offset > 0) return { tracks: [], more: false, limited: true }
-          const tracks = await get<Track[]>('/api/search', { q })
-          return { tracks: tracks.map(summarize), more: false, limited: true }
-        }
+  try {
+    switch (searchApi) {
+      case 'mirror': {
+        const tracks = await get<TrackSummary[]>('/api/mirror/search', {
+          q,
+          offset,
+          limit: PAGE_SIZE,
+        })
+        return { tracks, more: tracks.length === PAGE_SIZE, limited: false }
       }
-    } catch (e) {
-      if (!isMissingRoute(e) || searchApi === 'v1') throw e
-      searchApi = searchApi === 'mirror' ? 'v2' : 'v1'
+      case 'v2':
+        if (offset > 0) return { tracks: [], more: false, limited: true }
+        return {
+          tracks: await get<TrackSummary[]>('/api/v2/search', { q }),
+          more: false,
+          limited: true,
+        }
+      case 'v1': {
+        if (offset > 0) return { tracks: [], more: false, limited: true }
+        const tracks = await get<Track[]>('/api/search', { q })
+        return { tracks: tracks.map(summarize), more: false, limited: true }
+      }
     }
+  } catch (e) {
+    if (!isMissingRoute(e) || searchApi === 'v1') throw e
+    // The server lacks this one: the next older, for this search and the ones after it.
+    searchApi = searchApi === 'mirror' ? 'v2' : 'v1'
+    return search(q, offset)
   }
 }
 

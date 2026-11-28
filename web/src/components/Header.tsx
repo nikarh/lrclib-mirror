@@ -30,11 +30,11 @@ export function Header({ route }: { route: Route }) {
   }, 250)
 
   useWindowEvent('keydown', (e) => {
-    const target = e.target as HTMLElement | null
+    const target = e.target
     const typing =
       target instanceof HTMLInputElement ||
       target instanceof HTMLTextAreaElement ||
-      target?.isContentEditable === true
+      (target instanceof HTMLElement && target.isContentEditable)
     if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault()
       input.current?.focus()

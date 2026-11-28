@@ -10,12 +10,12 @@ export interface Line {
   para?: boolean
 }
 
-const TIMESTAMP = /^\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/
+const TIMESTAMP = /^\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/u
 // `[ar: Artist]`, `[length: 3:45]`: ID tags, not lyrics.
-const ID_TAG = /^\[[a-z#]+:[^\]]*\]$/i
+const ID_TAG = /^\[[a-z#]+:[^\]]*\]$/iu
 
 function parseTime(minutes: string, seconds: string) {
-  const [whole = '0', fraction = ''] = seconds.split(/[.:]/)
+  const [whole = '0', fraction = ''] = seconds.split(/[.:]/u)
   const ms = fraction ? Number(fraction.padEnd(3, '0').slice(0, 3)) : 0
   return (Number(minutes) * 60 + Number(whole)) * 1000 + ms
 }
@@ -24,7 +24,7 @@ function parseTime(minutes: string, seconds: string) {
 export function parseLrc(lrc: string): Line[] {
   const lines: Line[] = []
   let repeated = false
-  for (const raw of lrc.replace(/\r\n?/g, '\n').split('\n')) {
+  for (const raw of lrc.replaceAll(/\r\n?/gu, '\n').split('\n')) {
     let rest = raw.trim()
     const times: { time: number; stamp: string }[] = []
     for (let m = TIMESTAMP.exec(rest); m !== null; m = TIMESTAMP.exec(rest)) {
@@ -55,7 +55,7 @@ export function parseLrc(lrc: string): Line[] {
 
 export function plainLines(plain: string): Line[] {
   return plain
-    .replace(/\r\n?/g, '\n')
+    .replaceAll(/\r\n?/gu, '\n')
     .split('\n')
     .map((text) => ({ time: null, stamp: null, text }))
 }
@@ -77,7 +77,7 @@ const comparable = (text: string) =>
   text
     .normalize('NFKC')
     .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .replaceAll(/[^\p{L}\p{N}]+/gu, '')
 
 /**
  * Where the verses of synced lyrics start: where the plain lyrics have a blank line, when they are the same lines
@@ -90,7 +90,7 @@ export function withParagraphs(synced: Line[], plain: string | null): Line[] {
 }
 
 function paragraphsFromPlain(synced: Line[], plain: string): Set<number> | null {
-  const rows = plain.replace(/\r\n?/g, '\n').split('\n').map(comparable)
+  const rows = plain.replaceAll(/\r\n?/gu, '\n').split('\n').map(comparable)
   const starts = new Set<number>()
   let j = 0
   let matched = 0
@@ -126,7 +126,7 @@ function paragraphsFromTiming(lines: Line[]): Set<number> {
     const b = lines[i]?.time
     if (a != null && b != null && b > a) gaps.push(b - a)
   }
-  const sorted = [...gaps].sort((x, y) => x - y)
+  const sorted = gaps.toSorted((x, y) => x - y)
   const median = sorted[Math.floor(sorted.length / 2)] ?? 0
   // A pause clearly longer than the usual line.
   const pause = Math.max(median * 2.2, median + 3500)
@@ -151,7 +151,7 @@ function paragraphsFromTiming(lines: Line[]): Set<number> {
 export function linesText(lines: readonly Line[], lrc: boolean) {
   if (lrc) {
     return lines
-      .map((l) => (l.stamp !== null ? `[${l.stamp}] ${l.text}`.trimEnd() : l.text))
+      .map((l) => (l.stamp === null ? l.text : `[${l.stamp}] ${l.text}`.trimEnd()))
       .join('\n')
   }
   const out: string[] = []
