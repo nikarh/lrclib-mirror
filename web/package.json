@@ -31,7 +31,6 @@
     "oxfmt": "^0.77.0",
     "oxlint": "^1.92.0",
     "oxlint-tsgolint": "^7.0.2006",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.3.6"
   },
   "engines": {
