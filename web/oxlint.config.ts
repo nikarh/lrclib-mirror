@@ -1,115 +1,150 @@
-import { defineConfig } from 'oxlint'
+import { defineConfig, type DummyRuleMap } from 'oxlint'
 
-import js from '@eslint/js'
-import tseslint from 'typescript-eslint'
-import react from 'eslint-plugin-react'
-import reactHooks from 'eslint-plugin-react-hooks'
-import reactRefresh from 'eslint-plugin-react-refresh'
-import jsxA11y from 'eslint-plugin-jsx-a11y'
+// Only oxlint's native rules, no ESLint packages: typescript-eslint's rules are ported by the
+// `typescript` plugin (the type-aware ones run in tsgolint), and the React Compiler rules of
+// eslint-plugin-react-hooks by the `react` plugin.
+//
+// The categories below turn on most of what typescript-eslint's strict-type-checked and
+// stylistic-type-checked presets did. These are the preset rules oxlint files under
+// `restriction`, `style` or `nursery` instead, kept on by name.
+const FROM_PRESETS: DummyRuleMap = {
+  'no-empty': 'error',
+  'no-regex-spaces': 'error',
+  'no-useless-assignment': 'error',
+  'no-var': 'error',
+  'prefer-const': 'error',
+  'prefer-rest-params': 'error',
+  'prefer-spread': 'error',
+  'react/no-unknown-property': 'error',
+  'react/require-render-return': 'error',
+  'typescript/adjacent-overload-signatures': 'error',
+  'typescript/array-type': 'error',
+  'typescript/ban-tslint-comment': 'error',
+  'typescript/class-literal-property-style': 'error',
+  'typescript/consistent-generic-constructors': 'error',
+  'typescript/consistent-indexed-object-style': 'error',
+  'typescript/consistent-type-assertions': 'error',
+  'typescript/consistent-type-definitions': 'error',
+  'typescript/dot-notation': 'error',
+  'typescript/no-dynamic-delete': 'error',
+  'typescript/no-empty-object-type': 'error',
+  'typescript/no-explicit-any': 'error',
+  'typescript/no-inferrable-types': 'error',
+  'typescript/no-invalid-void-type': 'error',
+  'typescript/no-namespace': 'error',
+  'typescript/no-non-null-assertion': 'error',
+  'typescript/no-require-imports': 'error',
+  'typescript/no-unnecessary-condition': 'error',
+  'typescript/non-nullable-type-assertion-style': 'error',
+  'typescript/prefer-find': 'error',
+  'typescript/prefer-for-of': 'error',
+  'typescript/prefer-function-type': 'error',
+  'typescript/prefer-literal-enum-member': 'error',
+  'typescript/prefer-optional-chain': 'error',
+  'typescript/prefer-reduce-type-parameter': 'error',
+  'typescript/prefer-regexp-exec': 'error',
+  'typescript/prefer-return-this-type': 'error',
+  'typescript/prefer-string-starts-ends-with': 'error',
+  'typescript/unified-signatures': 'error',
+  'typescript/use-unknown-in-catch-callback-variable': 'error',
 
-type Severity = 'off' | 'warn' | 'error' | 0 | 1 | 2
-type RuleEntry = Severity | [Severity, ...unknown[]]
-type RuleMap = Partial<Record<string, RuleEntry>>
-
-const flatten = (configs: readonly { rules?: RuleMap }[]): RuleMap => {
-  const merged: RuleMap = {}
-  for (const config of configs) Object.assign(merged, config.rules ?? {})
-  return merged
+  // The options strict-type-checked set, stricter than oxlint's defaults.
+  'typescript/ban-ts-comment': ['error', { minimumDescriptionLength: 10 }],
+  'typescript/restrict-plus-operands': [
+    'error',
+    {
+      allowAny: false,
+      allowBoolean: false,
+      allowNullish: false,
+      allowNumberAndString: false,
+      allowRegExp: false,
+    },
+  ],
+  'typescript/restrict-template-expressions': [
+    'error',
+    {
+      allowAny: false,
+      allowBoolean: false,
+      allowNever: false,
+      allowNullish: false,
+      allowNumber: false,
+      allowRegExp: false,
+    },
+  ],
+  'typescript/return-await': ['error', 'error-handling-correctness-only'],
+  'typescript/no-unused-vars': ['error', { ignoreRestSiblings: true }],
+  // Vite's fast refresh keeps state across edits only in modules that export components alone.
+  'react/only-export-components': [
+    'error',
+    { allowConstantExport: true, allowCompoundComponents: true },
+  ],
+  'react/unsupported-syntax': 'error',
+  // The React Compiler rules skip a component or hook that suppresses any React rule, so a
+  // suppression would silently switch all of them off there.
+  'react/rule-suppression': 'error',
 }
 
-// The same upstream presets the ESLint config used, so bumping a plugin updates this set
-// with no edits here.
-const upstream: RuleMap = {
-  ...js.configs.recommended.rules,
-  ...flatten(tseslint.configs.strictTypeChecked),
-  ...flatten(tseslint.configs.stylisticTypeChecked),
-  ...(react.configs.flat.recommended.rules as RuleMap),
-  ...(react.configs.flat['jsx-runtime'].rules as RuleMap),
-  ...reactHooks.configs.flat.recommended.rules,
-  ...flatten([reactRefresh.configs.vite]),
-  ...(jsxA11y.flatConfigs.strict.rules as RuleMap),
-
-  '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
-}
-
-// oxlint refuses to start on a rule name it doesn't implement, so preset rules with no
-// oxlint counterpart are skipped explicitly. If a preset upgrade adds another one, oxlint
-// fails and names it. Legacy octal literals are a syntax error under ES modules, enums are
-// rejected by `erasableSyntaxOnly` in tsconfig, and oxlint's no-unused-vars understands JSX
-// usage natively. The rest are only ever switched off by the presets.
-const UNSUPPORTED = new Set([
-  'no-octal',
-  '@typescript-eslint/no-unsafe-enum-assignment',
-  'react/jsx-uses-vars',
-  'react/jsx-uses-react',
-  'no-dupe-args',
-  'no-new-symbol',
-  'no-return-await',
-  'dot-notation',
-  'jsx-a11y/label-has-for',
-])
-
-// Rules oxlint implements natively under a different name.
-const NATIVE_EQUIVALENT: Partial<Record<string, string>> = {
-  'react-hooks/rules-of-hooks': 'react/rules-of-hooks',
-  'react-hooks/exhaustive-deps': 'react/exhaustive-deps',
-  'react-refresh/only-export-components': 'react/only-export-components',
-}
-
-// eslint-plugin-react rules with no native port run through the JS plugin. `react` and
-// `react-hooks` are reserved plugin names in oxlint, so the JS plugins are aliased.
-const JS_PLUGIN_RULES: Partial<Record<string, string>> = {
-  'react/no-deprecated': 'react-js/no-deprecated',
-  'react/prop-types': 'react-js/prop-types',
-}
-
-const rules: RuleMap = {}
-// Presets switch a rule off when a better replacement is enabled alongside it, e.g.
-// typescript-eslint disables every base rule it supersedes with a type-aware version.
-// Those opt-outs are emitted explicitly so oxlint's default category doesn't re-enable them.
-const disabledByPresets: string[] = []
-
-for (const [name, entry] of Object.entries(upstream)) {
-  if (entry == null || UNSUPPORTED.has(name)) continue
-  const severity = Array.isArray(entry) ? entry[0] : entry
-
-  if (severity === 'off' || severity === 0) {
-    disabledByPresets.push(name)
-    continue
-  }
-
-  const target =
-    NATIVE_EQUIVALENT[name] ??
-    JS_PLUGIN_RULES[name] ??
-    (name.startsWith('react-hooks/') ? `react-hooks-js/${name.slice('react-hooks/'.length)}` : name)
-  rules[target] = entry
-}
-
-// oxlint treats a typescript-eslint extension rule and the base rule it supersedes as one
-// rule, so the base rule's opt-out would switch the typescript-eslint version off too.
-for (const name of disabledByPresets) {
-  if (`@typescript-eslint/${name}` in rules) continue
-  rules[name] ??= 'off'
+// The categories are broader than the presets were; this is where they're narrowed, with why.
+const OVERRIDES: DummyRuleMap = {
+  // Obsolete under the automatic JSX transform: JSX needs no `React` import.
+  'react/react-in-jsx-scope': 'off',
+  // TypeScript reports redeclarations itself.
+  'no-redeclare': 'off',
+  // typescript/only-throw-error does this with types.
+  'no-throw-literal': 'off',
+  // typescript-eslint keeps this out of `strict` on purpose: impractical at scale.
+  'typescript/prefer-readonly-parameter-types': 'off',
+  // tsc's `noImplicitReturns` (set in the tsconfigs) does this and understands exhaustive
+  // switches over a union, which this rule flags for want of a final return.
+  'typescript/consistent-return': 'off',
+  // These count lines, classes or imports, which says nothing about a module being too big.
+  'max-lines-per-function': 'off',
+  'max-lines': 'off',
+  'max-classes-per-file': 'off',
+  'import/max-dependencies': 'off',
+  // Stylesheets and fonts are imported for their side effects.
+  'import/no-unassigned-import': 'off',
+  // `undefined` passed or returned on purpose says so, e.g. a callback that ignores a failure.
+  'unicorn/no-useless-undefined': 'off',
+  // A helper is kept next to the component it serves, even when it could move to module scope.
+  'unicorn/consistent-function-scoping': 'off',
+  // Guards `.map(parseInt)`, where the callback also gets the index. Ours are typed
+  // one-argument functions and type guards; an arrow around each would only add noise.
+  'unicorn/no-array-callback-reference': 'off',
+  // The status line is a live region in a header, not the result of a calculation (`<output>`).
+  'jsx-a11y/prefer-tag-over-role': 'off',
+  // An element of an id from useId is looked up with getElementById: as a selector, the id would need CSS.escape.
+  'unicorn/prefer-query-selector': 'off',
+  // The last callback of a chain has nobody to return to.
+  'promise/always-return': ['error', { ignoreLastCallback: true }],
+  // Grid columns take their renderers as props, created where the columns are defined.
+  'react/no-unstable-nested-components': ['error', { allowAsProps: true }],
+  // `== null` / `!= null` is the idiom for nullish checks. Everything else is strict.
+  eqeqeq: ['error', 'always', { null: 'ignore' }],
+  // A `default` covers what's left, e.g. a URL parameter that isn't set (null).
+  'typescript/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
 }
 
 export default defineConfig({
   ignorePatterns: ['dist'],
   env: { browser: true, es2024: true },
-  plugins: ['typescript', 'react', 'jsx-a11y'],
-  // Only the preset rules above apply, as with ESLint; oxlint's default category would add
-  // native duplicates of the React Compiler rules.
-  categories: { correctness: 'off' },
-  jsPlugins: [
-    { name: 'react-js', specifier: 'eslint-plugin-react' },
-    { name: 'react-hooks-js', specifier: 'eslint-plugin-react-hooks' },
-  ],
+  // A plugin left out here runs none of its rules, whatever `categories` say.
+  plugins: ['typescript', 'react', 'jsx-a11y', 'oxc', 'import', 'promise', 'unicorn'],
+  categories: {
+    correctness: 'error',
+    suspicious: 'error',
+    pedantic: 'error',
+    perf: 'error',
+  },
   settings: {
     react: { version: '19.3' },
   },
+  rules: { ...FROM_PRESETS, ...OVERRIDES },
   overrides: [
     {
-      files: ['**/*.{ts,tsx}'],
-      rules,
+      // Where the server's JSON gets the types of the API: asserting is what this does.
+      files: ['src/api.ts'],
+      rules: { 'typescript/no-unsafe-type-assertion': 'off' },
     },
   ],
 })

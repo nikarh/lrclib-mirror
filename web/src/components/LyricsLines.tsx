@@ -68,7 +68,7 @@ export function LyricsLines({ lines, timed }: { lines: Line[]; timed: boolean })
   }
 
   const lineAt = (target: EventTarget) => {
-    const row = (target as HTMLElement).closest<HTMLElement>('[data-line]')
+    const row = target instanceof Element ? target.closest<HTMLElement>('[data-line]') : null
     return row === null ? null : Number(row.dataset.line)
   }
 
@@ -179,6 +179,9 @@ export function LyricsLines({ lines, timed }: { lines: Line[]; timed: boolean })
           if (blank) classes.push(line.time === null ? 'line-gap' : 'line-break')
           return (
             <div
+              // A line is its position: the lines of a track are never reordered, and selection, ids and copying
+              // go by it.
+              // oxlint-disable-next-line react/no-array-index-key
               key={i}
               id={`${id}-${String(i)}`}
               role="option"

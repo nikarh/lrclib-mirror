@@ -10,7 +10,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 
-import { ApiError, type Track, getTrack } from '../api'
+import { ApiError, type Track, getTrack, nameOf } from '../api'
 import { copyAndTell, download } from '../clipboard'
 import { LyricsLines } from '../components/LyricsLines'
 import { LyricsBadge } from '../components/TrackList'
@@ -31,7 +31,7 @@ function fileName(track: Track, ext: string) {
   const base =
     [track.artistName, track.trackName].filter(Boolean).join(' - ') || `track-${String(track.id)}`
   // oxlint-disable-next-line no-control-regex -- control characters are what's removed
-  return `${base.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim()}.${ext}`
+  return `${base.replaceAll(/[\\/:*?"<>|\u0000-\u001F]+/gu, '_').trim()}.${ext}`
 }
 
 function Actions({ track }: { track: Track }) {
@@ -249,6 +249,8 @@ export function TrackScreen({ id }: { id: number }) {
   }
 
   const t = result.data
+  const artist = nameOf(t.artistName)
+  const album = nameOf(t.albumName)
   return (
     <article>
       <header className="screen-header track-header">
@@ -256,14 +258,14 @@ export function TrackScreen({ id }: { id: number }) {
           {t.trackName ?? 'Untitled'}
         </Title>
         <Text className="track-byline">
-          {t.artistName ? (
-            <Link to={href.artist(t.artistName)} className="artist-link">
-              {t.artistName}
-            </Link>
-          ) : (
+          {artist === null ? (
             'Unknown artist'
+          ) : (
+            <Link to={href.artist(artist)} className="artist-link">
+              {artist}
+            </Link>
           )}
-          {t.albumName && <span className="track-album"> · {t.albumName}</span>}
+          {album !== null && <span className="track-album"> · {album}</span>}
         </Text>
         <Group gap={12} mt={20} justify="space-between" wrap="wrap">
           <Group gap={8}>

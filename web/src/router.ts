@@ -16,9 +16,9 @@ export const href = {
 
 function parse(location: Location): Route {
   const path = location.pathname
-  const track = /^\/lyrics\/(\d+)\/?$/.exec(path)
+  const track = /^\/lyrics\/(\d+)\/?$/u.exec(path)
   if (track?.[1] !== undefined) return { name: 'track', id: Number(track[1]) }
-  const artist = /^\/artist\/([^/]+)\/?$/.exec(path)
+  const artist = /^\/artist\/([^/]+)\/?$/u.exec(path)
   if (artist?.[1] !== undefined) {
     try {
       return { name: 'artist', artist: decodeURIComponent(artist[1]) }
@@ -36,9 +36,15 @@ interface EntryState {
 
 const newKey = () => Math.random().toString(36).slice(2)
 
+function isEntryState(state: unknown): state is EntryState {
+  return (
+    typeof state === 'object' && state !== null && 'key' in state && typeof state.key === 'string'
+  )
+}
+
 function entryState(): EntryState {
-  const state = window.history.state as Partial<EntryState> | null
-  if (typeof state?.key === 'string') return state as EntryState
+  const state: unknown = window.history.state
+  if (isEntryState(state)) return state
   const fresh = { key: newKey() }
   window.history.replaceState(fresh, '')
   return fresh
