@@ -63,9 +63,6 @@ pub struct Mirror {
 
 impl Mirror {
     pub fn new(config: Config) -> Result<Self, reqwest::Error> {
-        // reqwest is built without a crypto provider; aws-lc-rs offers post-quantum key exchange (X25519MLKEM768).
-        // Fails only when one is installed already.
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = reqwest::Client::builder()
             .user_agent(concat!(
                 "lrclib-mirror/",
