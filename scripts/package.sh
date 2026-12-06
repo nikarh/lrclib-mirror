@@ -2,11 +2,13 @@
 # Release builds of the binary (with the web search embedded), twice, each packed with its license files and the
 # README in a flat archive in out/: linked against glibc (2.28 or later: RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10)
 # for the default image, which carries glibc's loader and libraries, and static (musl) for the -musl image. The musl
-# build has mimalloc in place of musl's allocator, which is slow and keeps the memory the server frees.
+# build has mimalloc in place of musl's allocator, which is slow and keeps the memory the server frees. Each binary
+# carries the list of crates it was built from (cargo-auditable's .dep-v0 section), which `cargo audit bin`, Syft,
+# Trivy and Grype read.
 #
 #   scripts/package.sh [x86_64|aarch64]
 #
-# Needs zig and cargo-zigbuild (mise run package installs them) and a built web search (web/dist).
+# Needs zig, cargo-zigbuild and cargo-auditable (mise run package installs them) and a built web search (web/dist).
 set -euo pipefail
 arch=${1:-x86_64}
 case "${arch}" in
@@ -19,9 +21,11 @@ glibc=2.28
 musl=${arch}-unknown-linux-musl
 gnu=${arch}-unknown-linux-gnu
 rustup target add "${musl}" "${gnu}" >/dev/null
-cargo zigbuild --locked --release --target "${musl}" -p lrclib-mirror
+# cargo auditable runs `cargo zigbuild` with itself as rustc's wrapper for this workspace's crates, which embeds the
+# dependency list in the binary.
+cargo auditable zigbuild --locked --release --target "${musl}" -p lrclib-mirror
 # The suffix sets the oldest glibc the binary runs with.
-cargo zigbuild --locked --release --target "${gnu}.${glibc}" -p lrclib-mirror
+cargo auditable zigbuild --locked --release --target "${gnu}.${glibc}" -p lrclib-mirror
 binary_gnu=target/${gnu}/release/lrclib-mirror
 binary_musl=target/${musl}/release/lrclib-mirror
 

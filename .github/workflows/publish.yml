@@ -61,7 +61,8 @@ jobs:
           set -euo pipefail
           # --version: e.g. 2.0.0+abc1234
           export LRCLIB_MIRROR_VERSION_SUFFIX="${TAG#v2}+${GITHUB_SHA:0:7}"
-          # The package task installs zig and cargo-zigbuild (mise.toml) and builds the web search first.
+          # The package task installs zig, cargo-zigbuild and cargo-auditable (mise.toml) and builds the web search
+          # first.
           mise run package
 
           for variant in gnu musl; do
