@@ -122,7 +122,7 @@ and their sizes, checked when it is opened, and is removed only when shown to be
 
 There are no versions, only builds of the newest code:
 
-| | Image | Release (binary, signed checksums) |
+| | Image | Release (archives of the binaries, signed checksums) |
 | --- | --- | --- |
 | `main` | `ghcr.io/nikarh/lrclib-mirror:main` or `:v2` (and `:v2-sha-<commit>`; each with `-musl` for the static musl build) | [Latest (`v2`)](https://github.com/nikarh/lrclib-mirror/releases/tag/v2) |
 
@@ -144,6 +144,14 @@ The musl build links [mimalloc](https://github.com/microsoft/mimalloc) in place 
 aws-lc) all allocate with it. It runs with mimalloc's defaults, which can be changed with its
 [environment variables](https://microsoft.github.io/mimalloc/environment.html) (for example `MIMALLOC_PURGE_DELAY=0`
 hands freed memory back at once). The glibc build uses glibc's allocator.
+
+Both binaries are also in the release, each in a `.tar.gz` with the license files and this README:
+`lrclib-mirror-x86_64-linux-gnu.tar.gz` (x86_64 Linux with glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer)
+and `lrclib-mirror-x86_64-linux-musl.tar.gz` (static, with mimalloc, runs on any x86_64 Linux):
+
+```sh
+curl -L https://github.com/nikarh/lrclib-mirror/releases/download/v2/lrclib-mirror-x86_64-linux-gnu.tar.gz | tar xz lrclib-mirror
+```
 
 ## Usage
 
@@ -226,12 +234,13 @@ every track, and the track every metadata lookup finds, against SQLite answering
 ## Verify downloads
 
 ```sh
-curl -LO https://github.com/nikarh/lrclib-mirror/releases/download/v2/lrclib-mirror-x86_64-unknown-linux-musl
+curl -LO https://github.com/nikarh/lrclib-mirror/releases/download/v2/lrclib-mirror-x86_64-linux-gnu.tar.gz  # or -musl
 curl -LO https://github.com/nikarh/lrclib-mirror/releases/download/v2/SHA256SUMS
 curl -LO https://github.com/nikarh/lrclib-mirror/releases/download/v2/SHA256SUMS.asc
 curl -L https://raw.githubusercontent.com/nikarh/lrclib-mirror/main/docs/signing-key.asc | gpg --import
 gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
+tar xzf lrclib-mirror-x86_64-linux-gnu.tar.gz lrclib-mirror
 ```
 
 The key is `46D28A16740135310E5676BCCEA1A710FEC72835` (ed25519, expires 2029-11-06).

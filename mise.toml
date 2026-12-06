@@ -80,7 +80,7 @@ depends = ["web:build"]
 run = "cargo build --locked --release -p lrclib-mirror"
 
 [tasks.package]
-description = "Release builds of the binary, linked against glibc (2.31 or later) and static (musl), with the web search embedded"
+description = "Release archives of the binary in out/, linked against glibc (2.31 or later) and static (musl), with the web search embedded"
 depends = ["web:build"]
 tools = { zig = "0.17.1", "github:rust-cross/cargo-zigbuild" = "0.24.1" }
 run = "scripts/package.sh"

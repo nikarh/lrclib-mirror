@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Release builds of the binary (with the web search embedded), twice: linked against glibc (2.31 or later:
+# Release builds of the binary (with the web search embedded), twice, each packed with its license files and the
+# README in a flat archive in out/: linked against glibc (2.31 or later:
 # Debian 11, Ubuntu 20.04) for the default image, which carries glibc's loader and libraries, and static (musl) for
 # the -musl image. The musl build has mimalloc in place of musl's allocator, which is slow and keeps the memory the
 # server frees.
@@ -32,4 +33,18 @@ if [[ "${arch}" == "$(uname -m)" ]]; then
     [[ "${reported}" == "${version}" ]] || { echo "${binary} is ${reported}, expected ${version}" >&2; exit 1; }
   done
 fi
-echo "${binary_gnu}, ${binary_musl} (${version})"
+mkdir -p out
+for libc in gnu musl; do
+  binary=binary_${libc}
+  stage=target/package/${arch}-linux-${libc}
+  rm -rf "${stage}"
+  mkdir -p "${stage}"
+  install -m 0755 "${!binary}" "${stage}/lrclib-mirror"
+  # The MIT notices of LRCLIB's server (ported to this crate) and web search (reimplemented in web/) go along.
+  install -m 0644 LICENSE-MIT LICENSE-APACHE README.md licenses/LICENSE-lrclib licenses/LICENSE-lrclib-homepage \
+    "${stage}/"
+  # Flat: the names as they are (lrclib-mirror, not ./lrclib-mirror), so `tar xz lrclib-mirror` finds it.
+  (cd "${stage}" && tar --owner=0 --group=0 --numeric-owner --sort=name -cf - -- *) \
+    | gzip -n > "out/lrclib-mirror-${arch}-linux-${libc}.tar.gz"
+done
+echo "out/lrclib-mirror-${arch}-linux-gnu.tar.gz, out/lrclib-mirror-${arch}-linux-musl.tar.gz (${version})"

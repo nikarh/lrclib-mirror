@@ -50,20 +50,13 @@ jobs:
           export LRCLIB_MIRROR_VERSION_SUFFIX="${TAG#v2}+${GITHUB_SHA:0:7}"
           # The package task installs zig and cargo-zigbuild (mise.toml) and builds the web search first.
           mise run package
-          gnu=target/x86_64-unknown-linux-gnu/release/lrclib-mirror
-          musl=target/x86_64-unknown-linux-musl/release/lrclib-mirror
-          "$gnu" --version
-          "$musl" --version
-
-          mkdir -p out
-          cp "$musl" out/lrclib-mirror-x86_64-unknown-linux-musl
-          # The MIT notices of LRCLIB's server (ported to this crate) and web search (reimplemented in web/).
-          cp licenses/LICENSE-lrclib licenses/LICENSE-lrclib-homepage out/
 
           for variant in gnu musl; do
             root=ci-rootfs/amd64-$variant
             mkdir -p "$root/etc/ssl/certs"
-            install -m 755 "target/x86_64-unknown-linux-$variant/release/lrclib-mirror" "$root/lrclib-mirror"
+            # From the release archive, so the image has the binary users download.
+            tar -xzf "out/lrclib-mirror-x86_64-linux-$variant.tar.gz" -C "$root" lrclib-mirror
+            "$root/lrclib-mirror" --version
             cp /etc/ssl/certs/ca-certificates.crt "$root/etc/ssl/certs/"
             # A new named volume copies this mode, so any uid can write the stores.
             mkdir -m 1777 "$root/data"
