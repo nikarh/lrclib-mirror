@@ -8,10 +8,10 @@ There are no versions: the builds follow `main`.
   version's, built from the `legacy-sqlite` branch, and no longer updated.)
 - **Publish** (called by Latest): builds the x86_64 binary twice with cargo-zigbuild and cargo-auditable, which
   embeds the list of crates in it (`mise run package`, web search embedded), linked against glibc 2.28 and static
-  (musl, with mimalloc), wraps each in a `FROM scratch` image (the glibc one with glibc's loader and libraries from
-  Debian), checks both run read-only without capabilities, pushes them to `ghcr.io/nikarh/lrclib-mirror` (glibc under
-  the plain tags, musl under the same tags with `-musl`), writes `SHA256SUMS` and its GPG signature, and uploads them
-  with both archives.
+  (musl, with mimalloc), wraps each in a `FROM scratch` image (the glibc one with glibc's loader and libraries, and
+  the `libc6` package's dpkg record for scanners, from Debian), checks both run read-only without capabilities,
+  pushes them to `ghcr.io/nikarh/lrclib-mirror` (glibc under the plain tags, musl under the same tags with `-musl`),
+  writes `SHA256SUMS` and its GPG signature, and uploads them with both archives.
 
 | Asset | Contents |
 | --- | --- |

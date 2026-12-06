@@ -3,6 +3,8 @@
 node = "26.13.0"
 git-cliff = "2.14.2"
 cargo-deny = "0.20.2"
+# The SBOMs (SPDX) of the release archives and the images.
+syft = "1.57.2"
 
 [tasks."web:install"]
 description = "Install the web search's dependencies"

@@ -136,7 +136,7 @@ The images are x86_64, `FROM scratch`:
 
 | Tags | |
 | --- | --- |
-| `v2`, `main`, `v2-sha-<commit>` | The binary linked against glibc, with glibc's loader and the libraries it needs (from Debian), and CA certificates. The one to use |
+| `v2`, `main`, `v2-sha-<commit>` | The binary linked against glibc, with glibc's loader and the libraries it needs (from Debian, with Debian's record of the `libc6` package for scanners), and CA certificates. The one to use |
 | `v2-musl`, `main-musl`, `v2-sha-<commit>-musl` | The static musl binary and CA certificates, with mimalloc for its memory allocator |
 
 The musl build links [mimalloc](https://github.com/microsoft/mimalloc) in place of musl's allocator, which is slow

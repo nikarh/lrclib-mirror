@@ -51,7 +51,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: node
+          install_args: node syft
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -92,6 +92,10 @@ jobs:
               --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
             # A library missing from the image fails here.
             docker run --rm lrclib-mirror:$variant --version
+            # Scanners see the crates in the binary, and the glibc one's libc6 package.
+            sbom=$(SYFT_CHECK_FOR_APP_UPDATE=false syft scan -q "docker:lrclib-mirror:$variant" -o json)
+            jq -e 'any(.artifacts[]; .name == "lrclib-mirror" and .type == "rust-crate")' <<<"$sbom" > /dev/null
+            [[ $variant != gnu ]] || jq -e 'any(.artifacts[]; .name == "libc6" and .type == "deb")' <<<"$sbom" > /dev/null
           done
       - name: Check both run read-only, without capabilities, as nobody
         run: |
