@@ -11,7 +11,7 @@ cat > "$notes" <<NOTES
 Built from \`${GITHUB_REF_NAME:-main}\` at ${GITHUB_SHA:0:7}, rebuilt on every change.
 
 Image: \`ghcr.io/nikarh/lrclib-mirror:$tag\` (glibc), \`:$tag-musl\` (static musl). Verify the files with
-\`SHA256SUMS.asc\` (see the README).
+\`SHA256SUMS.asc\` or \`gh attestation verify\` (see the README).
 NOTES
 
 if gh api "repos/$GH_REPO/git/ref/tags/$tag" > /dev/null 2>&1; then

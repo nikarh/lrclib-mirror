@@ -41,10 +41,13 @@ jobs:
   publish:
     name: Publish
     needs: tag
-    # Publish pushes the image.
+    # Publish pushes the images and signs attestations of them and the release files (a called workflow gets no more
+    # than this).
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/publish.yml
     with:
       tag: v2
