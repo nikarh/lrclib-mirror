@@ -63,11 +63,17 @@ jobs:
           done
           ldd ci-rootfs/amd64-gnu/lrclib-mirror | grep -q 'libc.so.6 =>'
           if ldd ci-rootfs/amd64-musl/lrclib-mirror > /dev/null 2>&1; then echo "the musl binary isn't static" >&2; exit 1; fi
+          # What the archives hold; the glibc binary needs only the libraries the image carries and no glibc newer
+          # than 2.28; the musl one is static, with mimalloc.
+          scripts/check-binaries.sh x86_64
       - name: Build the images
         run: |
           set -euo pipefail
           for variant in gnu musl; do
-            docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant -t lrclib-mirror:$variant \
+            # No provenance attestation: buildx would add an unsigned one to the image (as an unknown/unknown
+            # platform in its index), which nothing reads.
+            docker build --provenance=false -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant \
+              -t lrclib-mirror:$variant \
               --label "org.opencontainers.image.version=$(ci-rootfs/amd64-gnu/lrclib-mirror --version | cut -d' ' -f2-)" \
               --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
             # A library missing from the image fails here.
