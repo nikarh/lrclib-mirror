@@ -10,8 +10,9 @@ There are no versions: the builds follow `main`.
   embeds the list of crates in it (`mise run package`, web search embedded), linked against glibc 2.28 and static
   (musl, with mimalloc), wraps each in a `FROM scratch` image (the glibc one with glibc's loader and libraries, and
   the `libc6` package's dpkg record for scanners, from Debian), checks both run read-only without capabilities,
-  pushes them to `ghcr.io/nikarh/lrclib-mirror` (glibc under the plain tags, musl under the same tags with `-musl`),
-  writes `SHA256SUMS` and its GPG signature, and uploads them with both archives and their SBOMs.
+  pushes them to `ghcr.io/nikarh/lrclib-mirror` (glibc under the plain tags, musl under the same tags with `-musl`)
+  with BuildKit's SBOM and provenance attestations, writes `SHA256SUMS` and its GPG signature, and uploads them with
+  both archives and their SBOMs.
 
 | Asset | Contents |
 | --- | --- |
