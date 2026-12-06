@@ -1,6 +1,13 @@
 //! lrclib-mirror: LRCLIB's lookup API and web search, answered from a compact store built from LRCLIB's public
 //! database dump, which it keeps up to date without restarting.
 
+/// The static musl build links mimalloc in place of musl's malloc (libmimalloc-sys's `override`), so Rust and the C
+/// code (zstd, aws-lc) allocate with it: musl's allocator makes the importer several times slower (it reads many small
+/// rows) and keeps the memory it frees. Named here because an unused crate isn't linked. Its options are set at runtime
+/// with mimalloc's environment variables. The glibc build keeps glibc's allocator.
+#[cfg(target_env = "musl")]
+extern crate libmimalloc_sys as _;
+
 use lrclib_mirror::{dump, store, web};
 
 use std::io::{Read as _, Write as _};
@@ -15,11 +22,6 @@ use lrclib_mirror::config::{Config, HELP};
 use lrclib_mirror::mirror::Mirror;
 
 use lrclib_mirror::VERSION;
-
-/// mimalloc rather than the system's allocator: musl's, in the static binary, makes the importer several times slower
-/// (it reads many small rows), and glibc's keeps freed memory per thread.
-#[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
     let mut args = pico_args::Arguments::from_env();
