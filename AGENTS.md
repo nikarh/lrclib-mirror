@@ -44,7 +44,9 @@ conditions, and what changed. Never frame them around a particular deployment, a
 - Interruptions: an import must be continuable at any point (`tests/interrupt.rs` kills it and compares byte for
   byte), a store is marked finished (`meta.json`) only once all its files are on disk, nothing is removed in place
   (renamed to `.removing` first), and a store is removed only when shown damaged.
-- The binary uses mimalloc: musl's allocator makes the static build several times slower.
+- The static musl build replaces malloc with mimalloc (libmimalloc-sys's `override`, named in `main.rs`), so Rust
+  and the C code (zstd, aws-lc) use it: musl's allocator makes it several times slower. The glibc build uses
+  glibc's allocator. No allocator tuning in code: mimalloc's environment variables set it at runtime.
 - A change to the configuration updates `README.md` (and `src/config.rs`'s help) in the same commit.
 - The container image must keep working read-only, as any uid, with no capabilities: no writes outside the data
   directory, no listening on ports below 1024, nothing needing a shell or files from a distribution.
