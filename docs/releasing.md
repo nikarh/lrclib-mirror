@@ -3,12 +3,14 @@
 There are no versions: the builds follow `main`.
 
 - **Latest** (every push to `main`): the `v2` tag moves to the new commit, the `v2` release ("Latest", GitHub's
-  latest) gets the build's files, and the image is pushed as `v2`, `main` and `v2-sha-<commit>`. (The `v1` and
-  `v1-dev` releases and images, and the `sha-<commit>` images, are the previous version's, built from the
-  `legacy-sqlite` branch, and no longer updated.)
-- **Publish** (called by Latest): builds the static x86_64 binary (musl, web search embedded), wraps it in the
-  `FROM scratch` image, checks the image runs read-only without capabilities, pushes it to `ghcr.io/nikarh/lrclib-mirror`,
-  writes `SHA256SUMS` and its GPG signature, and uploads them with the binary.
+  latest) gets the build's files, and the images are pushed as `v2`, `main` and `v2-sha-<commit>` (and the same
+  with `-musl`). (The `v1` and `v1-dev` releases and images, and the `sha-<commit>` images, are the previous
+  version's, built from the `legacy-sqlite` branch, and no longer updated.)
+- **Publish** (called by Latest): builds the x86_64 binary twice with cargo-zigbuild (`mise run package`, web search
+  embedded), linked against glibc 2.31 and static (musl, with mimalloc), wraps each in a `FROM scratch` image (the
+  glibc one with glibc's loader and libraries from Debian), checks both run read-only without capabilities, pushes
+  them to `ghcr.io/nikarh/lrclib-mirror` (glibc under the plain tags, musl under the same tags with `-musl`), writes
+  `SHA256SUMS` and its GPG signature, and uploads them with the binary.
 
 | Asset | Contents |
 | --- | --- |

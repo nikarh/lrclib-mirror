@@ -124,7 +124,7 @@ There are no versions, only builds of the newest code:
 
 | | Image | Release (binary, signed checksums) |
 | --- | --- | --- |
-| `main` | `ghcr.io/nikarh/lrclib-mirror:main` or `:v2` (and `:v2-sha-<commit>`) | [Latest (`v2`)](https://github.com/nikarh/lrclib-mirror/releases/tag/v2) |
+| `main` | `ghcr.io/nikarh/lrclib-mirror:main` or `:v2` (and `:v2-sha-<commit>`; each with `-musl` for the static musl build) | [Latest (`v2`)](https://github.com/nikarh/lrclib-mirror/releases/tag/v2) |
 
 The previous version, which answered with LRCLIB's server from an SQLite copy of the dump (~270 GB), is no longer
 updated: the `ghcr.io/nikarh/lrclib-mirror:v1` image (and `:v1-dev`, `:sha-<commit>`), the
@@ -132,7 +132,18 @@ updated: the `ghcr.io/nikarh/lrclib-mirror:v1` image (and `:v1-dev`, `:sha-<comm
 [`legacy-sqlite`](https://github.com/nikarh/lrclib-mirror/tree/legacy-sqlite) branch. Its data directory isn't
 used by this version (`dumps/*.sqlite3` and `search-index/` can be removed once a store is imported).
 
-The image is `FROM scratch` (a static x86_64 musl binary and CA certificates).
+The images are x86_64, `FROM scratch`:
+
+| Tags | |
+| --- | --- |
+| `v2`, `main`, `v2-sha-<commit>` | The binary linked against glibc, with glibc's loader and the libraries it needs (from Debian), and CA certificates. The one to use |
+| `v2-musl`, `main-musl`, `v2-sha-<commit>-musl` | The static musl binary and CA certificates, with mimalloc for its memory allocator |
+
+The musl build links [mimalloc](https://github.com/microsoft/mimalloc) in place of musl's allocator, which is slow
+(it makes an import several times slower) and keeps the memory the server frees; Rust and the C libraries (zstd,
+aws-lc) all allocate with it. It runs with mimalloc's defaults, which can be changed with its
+[environment variables](https://microsoft.github.io/mimalloc/environment.html) (for example `MIMALLOC_PURGE_DELAY=0`
+hands freed memory back at once). The glibc build uses glibc's allocator.
 
 ## Usage
 
@@ -228,7 +239,8 @@ The key is `46D28A16740135310E5676BCCEA1A710FEC72835` (ed25519, expires 2029-11-
 ## Development
 
 [mise](https://mise.jdx.dev) installs the tools; `mise run check` runs everything CI does, `mise run build` builds the
-binary with the web search, `mise run docker` the image, `mise run compare` compares with LRCLIB's server.
+binary with the web search, `mise run package` both release builds (glibc and musl) with cargo-zigbuild,
+`mise run docker` the image, `mise run compare` compares with LRCLIB's server.
 `mise run web:dev` runs the web search's dev server (http://localhost:5173) against the server of `mise run dev`;
 `mise run dev:remote` against another lrclib-mirror, named by `LRCLIB_MIRROR_REMOTE` (e.g. in `mise.local.toml`,
 which git ignores):

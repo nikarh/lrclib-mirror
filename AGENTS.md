@@ -49,6 +49,8 @@ conditions, and what changed. Never frame them around a particular deployment, a
   glibc's allocator. No allocator tuning in code: mimalloc's environment variables set it at runtime.
 - A change to the configuration updates `README.md` (and `src/config.rs`'s help) in the same commit.
 - The container image must keep working read-only, as any uid, with no capabilities: no writes outside the data
-  directory, no listening on ports below 1024, nothing needing a shell or files from a distribution.
+  directory, no listening on ports below 1024, nothing needing a shell. The glibc image (the plain tags) carries
+  only the binary, glibc's loader and the libraries `ldd` lists for it (copied from Debian) and CA certificates;
+  the `-musl` image only the static binary and CA certificates.
 - `Cargo.lock` and `web/package-lock.json` are updated by hand (`cargo update`, `npm update`); Dependabot only handles
   actions and Docker.

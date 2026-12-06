@@ -10,7 +10,7 @@ notes=$(mktemp)
 cat > "$notes" <<NOTES
 Built from \`${GITHUB_REF_NAME:-main}\` at ${GITHUB_SHA:0:7}, rebuilt on every change.
 
-Image: \`ghcr.io/nikarh/lrclib-mirror:$tag\`. Verify the files with
+Image: \`ghcr.io/nikarh/lrclib-mirror:$tag\` (glibc), \`:$tag-musl\` (static musl). Verify the files with
 \`SHA256SUMS.asc\` (see the README).
 NOTES
 

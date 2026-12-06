@@ -1,9 +1,9 @@
 name: Publish
 
-# Builds the static binary once, then pushes the container image to ghcr.io and signs and uploads the release files.
+# Builds the binaries once, then pushes the container images to ghcr.io and signs and uploads the release files.
 # There are no versions, only a rolling release: `v2` ("Latest"), main (images `v2`, `main` and `v2-sha-<commit>`),
-# from the Latest workflow. (The `v1`, `v1-dev` and `v2-dev` releases and images, and `sha-<commit>`, are no longer
-# updated.)
+# from the Latest workflow. The plain tags are the binary linked against glibc; the same tags with `-musl` the static
+# musl binary. (The `v1`, `v1-dev` and `v2-dev` releases and images, and `sha-<commit>`, are no longer updated.)
 on:
   workflow_call:
     inputs:
@@ -17,14 +17,13 @@ permissions:
 
 env:
   TAG: ${{ inputs.tag }}
-  TARGET: x86_64-unknown-linux-musl
   IMAGE: ghcr.io/nikarh/lrclib-mirror
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
 
 jobs:
   build:
-    name: Build, push the image
+    name: Build, push the images
     if: github.repository_owner == 'nikarh'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -33,14 +32,10 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the toolchain
-        run: |
-          sudo apt-get install -y --no-install-recommends musl-tools
-          rustup toolchain install
-          rustup target add "$TARGET"
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ env.TARGET }}
+          key: zig-${{ hashFiles('mise.toml') }}
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: node
@@ -48,60 +43,78 @@ jobs:
         with:
           path: ~/.npm
           key: npm-${{ hashFiles('web/package-lock.json') }}
-      - name: Build the static binary with the web search embedded
+      - name: Build the binaries with the web search embedded
         run: |
           set -euo pipefail
           # --version: e.g. 2.0.0+abc1234
           export LRCLIB_MIRROR_VERSION_SUFFIX="${TAG#v2}+${GITHUB_SHA:0:7}"
-          mise run web:build
-          cargo build --locked --release --target "$TARGET" -p lrclib-mirror
-          bin="target/$TARGET/release/lrclib-mirror"
-          "$bin" --version
+          # The package task installs zig and cargo-zigbuild (mise.toml) and builds the web search first.
+          mise run package
+          gnu=target/x86_64-unknown-linux-gnu/release/lrclib-mirror
+          musl=target/x86_64-unknown-linux-musl/release/lrclib-mirror
+          "$gnu" --version
+          "$musl" --version
 
           mkdir -p out
-          cp "$bin" "out/lrclib-mirror-$TARGET"
+          cp "$musl" out/lrclib-mirror-x86_64-unknown-linux-musl
           # The MIT notices of LRCLIB's server (ported to this crate) and web search (reimplemented in web/).
           cp licenses/LICENSE-lrclib licenses/LICENSE-lrclib-homepage out/
 
-          root=ci-rootfs
-          mkdir -p "$root/etc/ssl/certs"
-          install -m 755 "$bin" "$root/lrclib-mirror"
-          cp /etc/ssl/certs/ca-certificates.crt "$root/etc/ssl/certs/"
-          # A new named volume copies this mode, so any uid can write the stores.
-          mkdir -m 1777 "$root/data"
-      - name: Build the image
+          for variant in gnu musl; do
+            root=ci-rootfs/amd64-$variant
+            mkdir -p "$root/etc/ssl/certs"
+            install -m 755 "target/x86_64-unknown-linux-$variant/release/lrclib-mirror" "$root/lrclib-mirror"
+            cp /etc/ssl/certs/ca-certificates.crt "$root/etc/ssl/certs/"
+            # A new named volume copies this mode, so any uid can write the stores.
+            mkdir -m 1777 "$root/data"
+          done
+          ldd ci-rootfs/amd64-gnu/lrclib-mirror | grep -q 'libc.so.6 =>'
+          if ldd ci-rootfs/amd64-musl/lrclib-mirror > /dev/null 2>&1; then echo "the musl binary isn't static" >&2; exit 1; fi
+      - name: Build the images
         run: |
-          docker build -f Dockerfile.ci -t lrclib-mirror:ci \
-            --label "org.opencontainers.image.version=$("target/$TARGET/release/lrclib-mirror" --version | cut -d' ' -f2-)" \
-            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
-      - name: Check it runs read-only, without capabilities, as nobody
+          set -euo pipefail
+          for variant in gnu musl; do
+            docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant -t lrclib-mirror:$variant \
+              --label "org.opencontainers.image.version=$(ci-rootfs/amd64-gnu/lrclib-mirror --version | cut -d' ' -f2-)" \
+              --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
+            # A library missing from the image fails here.
+            docker run --rm lrclib-mirror:$variant --version
+          done
+      - name: Check both run read-only, without capabilities, as nobody
         run: |
           set -euo pipefail
           # No real dump: the listing points nowhere, the API answers 503 and the healthcheck passes.
-          docker run -d --name lrclib-mirror --read-only --cap-drop=ALL --security-opt no-new-privileges \
-            -v data:/data -e LRCLIB_MIRROR_LISTING_URL=http://127.0.0.1:9/ lrclib-mirror:ci
-          for _ in $(seq 20); do
-            if docker exec lrclib-mirror /lrclib-mirror healthcheck; then exit 0; fi
-            sleep 0.5
-          done
-          docker logs lrclib-mirror
-          exit 1
-      - name: Push the image
+          check() {
+            docker run -d --name "lrclib-mirror-$1" --read-only --cap-drop=ALL --security-opt no-new-privileges \
+              -v "data-$1:/data" -e LRCLIB_MIRROR_LISTING_URL=http://127.0.0.1:9/ "lrclib-mirror:$1"
+            for _ in $(seq 20); do
+              if docker exec "lrclib-mirror-$1" /lrclib-mirror healthcheck; then return 0; fi
+              sleep 0.5
+            done
+            docker logs "lrclib-mirror-$1"
+            return 1
+          }
+          check gnu
+          check musl
+      - name: Push the images
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tags=("$TAG" main "$TAG-sha-$(git rev-parse HEAD)")
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          for tag in "${tags[@]}"; do
-            docker tag lrclib-mirror:ci "$IMAGE:$tag"
-            docker push "$IMAGE:$tag"
+          # glibc under the plain tags, musl under the same with -musl.
+          for variant in gnu musl; do
+            suffix=
+            [[ $variant == gnu ]] || suffix=-$variant
+            for tag in "${tags[@]}"; do
+              docker tag lrclib-mirror:$variant "$IMAGE:$tag$suffix"
+              docker push "$IMAGE:$tag$suffix"
+            done
+            digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${tags[0]}$suffix")
+            echo "Pushed \`$IMAGE\` ($variant): ${tags[*]/%/$suffix}, digest \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+            echo >> "$GITHUB_STEP_SUMMARY"
           done
-          {
-            echo "Pushed \`$IMAGE\`: ${tags[*]}"
-            echo
-            echo "Digest: \`$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${tags[0]}")\`"
-          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
