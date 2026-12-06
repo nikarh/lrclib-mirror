@@ -87,4 +87,5 @@ run = "scripts/package.sh"
 
 [tasks.docker]
 description = "Build the container image (glibc) as lrclib-mirror:dev"
-run = "{{env.CONTAINER_ENGINE | default(value='docker')}} build -t lrclib-mirror:dev ."
+# No provenance attestation with docker (buildx); podman adds none and doesn't know the flag.
+run = "{% set engine = env.CONTAINER_ENGINE | default(value='docker') %}{{engine}} build {% if engine == 'docker' %}--provenance=false {% endif %}-t lrclib-mirror:dev ."

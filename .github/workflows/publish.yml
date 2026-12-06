@@ -70,7 +70,10 @@ jobs:
         run: |
           set -euo pipefail
           for variant in gnu musl; do
-            docker build -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant -t lrclib-mirror:$variant \
+            # No provenance attestation: buildx would add an unsigned one to the image (as an unknown/unknown
+            # platform in its index), which nothing reads.
+            docker build --provenance=false -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant \
+              -t lrclib-mirror:$variant \
               --label "org.opencontainers.image.version=$(ci-rootfs/amd64-gnu/lrclib-mirror --version | cut -d' ' -f2-)" \
               --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
             # A library missing from the image fails here.
