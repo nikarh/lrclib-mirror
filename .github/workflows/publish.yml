@@ -63,6 +63,9 @@ jobs:
           done
           ldd ci-rootfs/amd64-gnu/lrclib-mirror | grep -q 'libc.so.6 =>'
           if ldd ci-rootfs/amd64-musl/lrclib-mirror > /dev/null 2>&1; then echo "the musl binary isn't static" >&2; exit 1; fi
+          # What the archives hold; the glibc binary needs only the libraries the image carries and no glibc newer
+          # than 2.28; the musl one is static, with mimalloc.
+          scripts/check-binaries.sh x86_64
       - name: Build the images
         run: |
           set -euo pipefail

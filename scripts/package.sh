@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Release builds of the binary (with the web search embedded), twice, each packed with its license files and the
-# README in a flat archive in out/: linked against glibc (2.31 or later:
-# Debian 11, Ubuntu 20.04) for the default image, which carries glibc's loader and libraries, and static (musl) for
-# the -musl image. The musl build has mimalloc in place of musl's allocator, which is slow and keeps the memory the
-# server frees.
+# README in a flat archive in out/: linked against glibc (2.28 or later: RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10)
+# for the default image, which carries glibc's loader and libraries, and static (musl) for the -musl image. The musl
+# build has mimalloc in place of musl's allocator, which is slow and keeps the memory the server frees.
 #
 #   scripts/package.sh [x86_64|aarch64]
 #
@@ -16,7 +15,7 @@ case "${arch}" in
 esac
 cd "$(dirname "$0")/.."
 [[ -f web/dist/index.html ]] || { echo "web/dist is missing: mise run web:build" >&2; exit 1; }
-glibc=2.31
+glibc=2.28
 musl=${arch}-unknown-linux-musl
 gnu=${arch}-unknown-linux-gnu
 rustup target add "${musl}" "${gnu}" >/dev/null

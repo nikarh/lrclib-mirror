@@ -146,7 +146,7 @@ aws-lc) all allocate with it. It runs with mimalloc's defaults, which can be cha
 hands freed memory back at once). The glibc build uses glibc's allocator.
 
 Both binaries are also in the release, each in a `.tar.gz` with the license files and this README:
-`lrclib-mirror-x86_64-linux-gnu.tar.gz` (x86_64 Linux with glibc 2.31 or later: Debian 11, Ubuntu 20.04 and newer)
+`lrclib-mirror-x86_64-linux-gnu.tar.gz` (x86_64 Linux with glibc 2.28 or later: RHEL/Alma/Rocky 8, Debian 10, Ubuntu 18.10 and newer)
 and `lrclib-mirror-x86_64-linux-musl.tar.gz` (static, with mimalloc, runs on any x86_64 Linux):
 
 ```sh
