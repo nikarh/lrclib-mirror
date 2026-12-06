@@ -153,6 +153,8 @@ and `lrclib-mirror-x86_64-linux-musl.tar.gz` (static, with mimalloc, runs on any
 curl -L https://github.com/nikarh/lrclib-mirror/releases/download/v2/lrclib-mirror-x86_64-linux-gnu.tar.gz | tar xz lrclib-mirror
 ```
 
+Next to each archive is its SBOM, `<archive>.spdx.json` (SPDX), which lists the crates the binary is built from.
+
 ## Usage
 
 ```yaml

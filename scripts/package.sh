@@ -4,11 +4,12 @@
 # for the default image, which carries glibc's loader and libraries, and static (musl) for the -musl image. The musl
 # build has mimalloc in place of musl's allocator, which is slow and keeps the memory the server frees. Each binary
 # carries the list of crates it was built from (cargo-auditable's .dep-v0 section), which `cargo audit bin`, Syft,
-# Trivy and Grype read.
+# Trivy and Grype read; next to each archive is its SBOM, <archive>.spdx.json, Syft's reading of it.
 #
 #   scripts/package.sh [x86_64|aarch64]
 #
-# Needs zig, cargo-zigbuild and cargo-auditable (mise run package installs them) and a built web search (web/dist).
+# Needs zig, cargo-zigbuild, cargo-auditable and syft (mise run package installs them), jq and a built web search
+# (web/dist).
 set -euo pipefail
 arch=${1:-x86_64}
 case "${arch}" in
@@ -49,5 +50,9 @@ for libc in gnu musl; do
   # Flat: the names as they are (lrclib-mirror, not ./lrclib-mirror), so `tar xz lrclib-mirror` finds it.
   (cd "${stage}" && tar --owner=0 --group=0 --numeric-owner --sort=name -cf - -- *) \
     | gzip -n > "out/lrclib-mirror-${arch}-linux-${libc}.tar.gz"
+  sbom=out/lrclib-mirror-${arch}-linux-${libc}.tar.gz.spdx.json
+  SYFT_CHECK_FOR_APP_UPDATE=false syft scan -q "out/lrclib-mirror-${arch}-linux-${libc}.tar.gz" -o "spdx-json=${sbom}"
+  jq -e '[.packages[] | select(.name == "lrclib-mirror")] | length == 1' "${sbom}" > /dev/null \
+    || { echo "${sbom} doesn't list the lrclib-mirror crate" >&2; exit 1; }
 done
-echo "out/lrclib-mirror-${arch}-linux-gnu.tar.gz, out/lrclib-mirror-${arch}-linux-musl.tar.gz (${version})"
+echo "${version}:" out/lrclib-mirror-"${arch}"-linux-*
