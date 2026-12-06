@@ -3,7 +3,7 @@
 # one the machine can't run: each holds the binary (0755), the license files and the README, and nothing else; each
 # binary is for that architecture; the glibc one asks for the loader at the path the images and distributions have
 # it, needs only the libraries the image carries (Dockerfile.ci) and no glibc newer than 2.28; the musl one is static
-# and has mimalloc in it.
+# and has mimalloc in it. Both carry their dependency list (cargo-auditable's .dep-v0 section).
 #
 #   scripts/check-binaries.sh <x86_64|aarch64> [directory, default out]
 set -euo pipefail
@@ -27,6 +27,7 @@ check_machine() {
 }
 interpreter() { readelf -lW "$1" | sed -n 's/.*Requesting program interpreter: \(.*\)]$/\1/p'; }
 needed() { readelf -dW "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'; }
+check_dependencies() { readelf -SW "$1" | grep -q ' \.dep-v0 ' || fail "$1" "has no dependency list"; }
 
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
@@ -45,6 +46,7 @@ unpack() { # <libc>
 
 gnu=$(unpack gnu)
 check_machine "${gnu}"
+check_dependencies "${gnu}"
 [[ $(interpreter "${gnu}") == "${loader}" ]] || fail "${gnu}" "its loader isn't ${loader}"
 mapfile -t libs < <(needed "${gnu}")
 printf '%s\n' "${libs[@]}" | grep -qxF libc.so.6 || fail "${gnu}" "not linked against glibc"
@@ -60,6 +62,7 @@ echo "lrclib-mirror-${arch}-linux-gnu: ${arch}, ${loader}, ${libs[*]}, glibc ${n
 
 musl=$(unpack musl)
 check_machine "${musl}"
+check_dependencies "${musl}"
 [[ -z $(interpreter "${musl}") && -z $(needed "${musl}") ]] || fail "${musl}" "not static"
 # Its symbols may be stripped; mimalloc's messages show it is linked in.
 grep -qaF 'mimalloc: warning' "${musl}" || fail "${musl}" "mimalloc isn't linked in"
