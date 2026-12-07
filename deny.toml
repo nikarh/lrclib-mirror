@@ -33,7 +33,7 @@ allow = [
 ]
 
 [bans]
-# Duplicates come from dependencies' own trees (tantivy, axum 0.7, ...), and the daily Cargo.lock update must not fail
+# Duplicates come from dependencies' own trees (tantivy, reqwest, ...), and the daily Cargo.lock update must not fail
 # on duplicates only they can resolve: reported, not denied.
 multiple-versions = "warn"
 wildcards = "deny"

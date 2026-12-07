@@ -1,7 +1,5 @@
 When adding dependencies don't edit manifests by hand - use the package managers (`cargo add`) so the latest versions
-are used. Exceptions, kept at the major version LRCLIB's server uses so that answers stay byte for byte the same:
-axum (query and path rejection messages), tantivy (search scores), serde_yaml (Lyricsfiles), secular and collapse (name
-normalization).
+are used.
 Commit your changes. Use conventional commits. Split logical changes into individual commits.
 Before committing run `mise run check` (formatting, clippy, tests, the web search's oxfmt, oxlint, types and build,
 cargo-deny, action pins).

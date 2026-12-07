@@ -22,7 +22,7 @@ mod assets {
 pub fn router(mirror: Arc<Mirror>) -> Router {
     Router::new()
         .route("/api/get", get(get_by_metadata))
-        .route("/api/get/:track_id", get(get_by_track_id))
+        .route("/api/get/{track_id}", get(get_by_track_id))
         .route("/api/search", get(search))
         .route("/api/v2/search", get(search_v2))
         .route("/api/mirror/search", get(search_page))
