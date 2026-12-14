@@ -14,7 +14,6 @@ yanked = "deny"
 ignore = [
   # unsafe-libyaml via serde_yaml: unmaintained, not a known vulnerability. serde_yaml writes Lyricsfiles exactly as
   # LRCLIB's server does (it uses the same version); only serialization of known structures is used, no YAML parsing.
-  { id = "RUSTSEC-2024-0449", reason = "unmaintained; serde_yaml reproduces LRCLIB's Lyricsfiles byte for byte" },
 ]
 
 [licenses]
@@ -29,7 +28,6 @@ allow = [
   "Unicode-3.0",
   "Zlib",
   # webpki-roots: the Mozilla CA certificate list as data
-  "CDLA-Permissive-2.0",
 ]
 
 [bans]
