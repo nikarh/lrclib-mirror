@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Points the rolling release TAG (v2) at $GITHUB_SHA, creating the tag and the release when missing.
 # FLAG: --latest (GitHub's latest release) or --prerelease.
-# Usage: rolling-release.sh TAG TITLE FLAG; needs GH_TOKEN and GH_REPO (the bot's token: Publish then uploads).
+# Usage: rolling-release.sh TAG TITLE FLAG; needs GH_TOKEN (contents: write) and GH_REPO. Runs nothing but gh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tag=$1 title=$2 flag=$3

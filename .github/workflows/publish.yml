@@ -5,6 +5,17 @@ name: Publish
 # There are no versions, only a rolling release: `v2` ("Latest"), main (images `v2`, `main` and `v2-sha-<commit>`),
 # from the Latest workflow. The plain tags are the binary linked against glibc; the same tags with `-musl` the static
 # musl binary. (The `v1`, `v1-dev` and `v2-dev` releases and images, and `sha-<commit>`, are no longer updated.)
+#
+# Each job holds one thing at most, so that the tools a build runs (cargo and its build scripts, npm, zig, syft) never
+# meet a credential, and the credentials never meet each other:
+#
+# - gate: the tag's commit must be on main, so that only what went through main's checks is ever signed. The builds
+#   check out the tag and stop if it has moved since.
+# - build, image-build: build and check, with a read-only token and no secrets.
+# - attest-archives, attest-image: GitHub's OIDC token for the attestations, running only actions/attest.
+# - image-push: packages: write, running only skopeo (the runner's) on the images image-build made.
+# - sign: the GPG key and no token at all, running only coreutils and gpg (scripts/sign-release.sh).
+# - upload: contents: write, running only gh.
 on:
   workflow_call:
     inputs:
@@ -23,19 +34,45 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  build:
-    name: Build, push the images
+  gate:
+    name: Check the tag
     if: github.repository_owner == 'nikarh'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    permissions:
-      contents: read
-      packages: write
-      # Signed attestations (Sigstore, through GitHub's OIDC token) of the images and the release archives.
-      id-token: write
-      attestations: write
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag's commit is on main
+        id: commit
+        run: |
+          set -euo pipefail
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG" main
+          commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::$TAG ($commit) is not on main: only commits of main are published"
+            exit 1
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Publishing $TAG at $commit"
+
+  build:
+    name: Build
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: The tag is still at the commit the gate checked
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
       - run: rustup toolchain install
       # cargo-zigbuild's linker wrappers, whose paths change with zig's and cargo-zigbuild's versions, are in every
       # crate's fingerprint: a cache from other versions would be restored as a full match, rebuilt from scratch and
@@ -61,39 +98,104 @@ jobs:
           path: ~/.npm
           key: npm-${{ hashFiles('web/package-lock.json') }}
       - name: Build the binaries with the web search embedded
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
         run: |
           set -euo pipefail
           # --version: e.g. 2.0.0+abc1234
-          export LRCLIB_MIRROR_VERSION_SUFFIX="${TAG#v2}+${GITHUB_SHA:0:7}"
+          export LRCLIB_MIRROR_VERSION_SUFFIX="${TAG#v2}+${COMMIT:0:7}"
           # The package task installs zig, cargo-zigbuild and cargo-auditable (mise.toml) and builds the web search
           # first.
           mise run package
-
-          for variant in gnu musl; do
-            root=ci-rootfs/amd64-$variant
-            mkdir -p "$root/etc/ssl/certs"
-            # From the release archive, so the image has the binary users download.
-            tar -xzf "out/lrclib-mirror-x86_64-linux-$variant.tar.gz" -C "$root" lrclib-mirror
-            "$root/lrclib-mirror" --version
-            cp /etc/ssl/certs/ca-certificates.crt "$root/etc/ssl/certs/"
-            # A new named volume copies this mode, so any uid can write the stores.
-            mkdir -m 1777 "$root/data"
-          done
-          ldd ci-rootfs/amd64-gnu/lrclib-mirror | grep -q 'libc.so.6 =>'
-          if ldd ci-rootfs/amd64-musl/lrclib-mirror > /dev/null 2>&1; then echo "the musl binary isn't static" >&2; exit 1; fi
           # What the archives hold; the glibc binary needs only the libraries the image carries and no glibc newer
           # than 2.28; the musl one is static, with mimalloc.
           scripts/check-binaries.sh x86_64
-      - name: Build the images
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: out/*
+          if-no-files-found: error
+          retention-days: 3
+
+  # Signed with GitHub's Sigstore identity of this workflow: `gh attestation verify` checks a file was built here.
+  # The provenance of the archives, and the SBOM of each.
+  attest-archives:
+    name: Attest the archives
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: out
+      - name: Attest the provenance of the archives
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/*.tar.gz
+      - name: Attest the SBOM of lrclib-mirror-x86_64-linux-gnu.tar.gz
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/lrclib-mirror-x86_64-linux-gnu.tar.gz
+          sbom-path: out/lrclib-mirror-x86_64-linux-gnu.tar.gz.spdx.json
+      - name: Attest the SBOM of lrclib-mirror-x86_64-linux-musl.tar.gz
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/lrclib-mirror-x86_64-linux-musl.tar.gz
+          sbom-path: out/lrclib-mirror-x86_64-linux-musl.tar.gz.spdx.json
+
+  # Both images (glibc and musl, amd64) as OCI archives, checked, with an SBOM of each.
+  image-build:
+    name: Image
+    needs: [gate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      gnu-digest: ${{ steps.build.outputs.gnu-digest }}
+      musl-digest: ${{ steps.build.outputs.musl-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: The tag is still at the commit the gate checked
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: syft
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Lay out the files of each variant
         run: |
           set -euo pipefail
           for variant in gnu musl; do
-            # For the checks below only, so without attestations: the push adds them.
-            docker build --provenance=false -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant \
-              -t lrclib-mirror:$variant \
-              --label "org.opencontainers.image.version=$(ci-rootfs/amd64-gnu/lrclib-mirror --version | cut -d' ' -f2-)" \
-              --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
-            # A library missing from the image fails here.
+            root=ci-rootfs/amd64-$variant
+            mkdir -p "$root"
+            # From the release archive, so the image has the binary users download.
+            tar -xzf "dist/lrclib-mirror-x86_64-linux-$variant.tar.gz" -C "$root" lrclib-mirror
+            "$root/lrclib-mirror" --version
+            # The dump is downloaded over TLS: the image has no other source of CA certificates.
+            install -D -m 0644 /etc/ssl/certs/ca-certificates.crt "$root/etc/ssl/certs/ca-certificates.crt"
+            # A new named volume copies this mode, so any uid can write the stores.
+            mkdir -m 1777 "$root/data"
+          done
+          grep -q 'libc.so.6 =>' <<<"$(ldd ci-rootfs/amd64-gnu/lrclib-mirror)"
+          if ldd ci-rootfs/amd64-musl/lrclib-mirror > /dev/null 2>&1; then echo "the musl binary isn't static" >&2; exit 1; fi
+      - name: Check both, and what scanners see in them
+        run: |
+          set -euo pipefail
+          for variant in gnu musl; do
+            docker build -q --provenance=false -f Dockerfile.ci --build-arg TARGETARCH=amd64 --build-arg VARIANT=$variant \
+              -t lrclib-mirror:$variant . > /dev/null
+            # A library missing from the image fails here, not where it's deployed.
             docker run --rm lrclib-mirror:$variant --version
             # Scanners see the crates in the binary, and the glibc one's libc6 package.
             sbom=$(SYFT_CHECK_FOR_APP_UPDATE=false syft scan -q "docker:lrclib-mirror:$variant" -o json)
@@ -116,47 +218,115 @@ jobs:
           }
           check gnu
           check musl
-      - name: Push the images
-        id: push
+      - name: Build the images
+        id: build
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/image"
+          cd "$RUNNER_TEMP/image"
+          version=$("$GITHUB_WORKSPACE/ci-rootfs/amd64-gnu/lrclib-mirror" --version | cut -d' ' -f2-)
+          tags=("$TAG" main "$TAG-sha-$COMMIT")
+          printf '%s\n' "${tags[@]}" > tags
+          docker buildx create --use --driver docker-container > /dev/null
+          labels=(--label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$COMMIT")
+          for variant in gnu musl; do
+            suffix=
+            [[ $variant == gnu ]] || suffix=-$variant
+            # The same files as the image checked above, with BuildKit's attestations: an SBOM (its Syft scan of the
+            # image, which reads the crates in the binary and, in the glibc one, the libc6 package) and SLSA
+            # provenance. Its max mode records the build's arguments and the Dockerfile: VARIANT and the labels above,
+            # nothing secret. They show as an unknown/unknown platform in the index.
+            docker buildx build --sbom=true --provenance=mode=max -f "$GITHUB_WORKSPACE/Dockerfile.ci" \
+              --build-arg VARIANT=$variant --platform linux/amd64 "${labels[@]}" \
+              --output "type=oci,dest=lrclib-mirror-$variant.tar" "$GITHUB_WORKSPACE"
+            # The index of the image and its attestations: what is pushed, under the same digest (image-push checks
+            # it).
+            digest=$(tar -xOf "lrclib-mirror-$variant.tar" index.json | jq -r '.manifests[0].digest')
+            echo "$variant-digest=$digest" >> "$GITHUB_OUTPUT"
+            echo "$digest" > "lrclib-mirror-$variant.digest"
+            # The image's SBOM, for the signed attestation (attest-image).
+            skopeo copy -q --override-os linux --override-arch amd64 "oci-archive:lrclib-mirror-$variant.tar" \
+              "docker-archive:$RUNNER_TEMP/$variant.tar"
+            SYFT_CHECK_FOR_APP_UPDATE=false syft scan -q "docker-archive:$RUNNER_TEMP/$variant.tar" \
+              --source-name "$IMAGE" --source-version "${tags[0]}$suffix" -o "spdx-json=sbom-$variant.spdx.json"
+            rm "$RUNNER_TEMP/$variant.tar"
+          done
+          ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oci-images
+          path: ${{ runner.temp }}/image
+          if-no-files-found: error
+          retention-days: 1
+
+  # Pushes the OCI archives as they are (same digests, BuildKit's attestations included), under each tag: glibc under
+  # the plain tags, musl under the same with -musl.
+  image-push:
+    name: Push the images
+    needs: image-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oci-images
+          path: image
+      - name: Push
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tags=("$TAG" main "$TAG-sha-$(git rev-parse HEAD)")
-          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          # BuildKit in a container: the docker driver can't push attestations.
-          docker buildx create --name attest --driver docker-container > /dev/null
-          version=$(ci-rootfs/amd64-gnu/lrclib-mirror --version | cut -d' ' -f2-)
-          labels=(--label "org.opencontainers.image.version=$version"
-            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)")
-          # glibc under the plain tags, musl under the same with -musl.
+          export REGISTRY_AUTH_FILE="$RUNNER_TEMP/auth.json"
+          skopeo login -u "$GITHUB_ACTOR" --password-stdin ghcr.io <<<"$GH_TOKEN"
+          mapfile -t tags < image/tags
           for variant in gnu musl; do
             suffix=
             [[ $variant == gnu ]] || suffix=-$variant
-            refs=()
-            for tag in "${tags[@]}"; do refs+=(--tag "$IMAGE:$tag$suffix"); done
-            # The same image as checked above, with BuildKit's attestations: an SBOM (its Syft scan of the image,
-            # which reads the crates in the binary and, in the glibc one, the libc6 package) and SLSA provenance.
-            # Its max mode records the build's arguments and the Dockerfile: VARIANT and the labels above, nothing
-            # secret. They show as an unknown/unknown platform in the index.
-            docker buildx build --builder attest --sbom=true --provenance=mode=max -f Dockerfile.ci \
-              --build-arg VARIANT=$variant --platform linux/amd64 --push "${labels[@]}" "${refs[@]}" .
-            digest=$(docker buildx imagetools inspect "$IMAGE:${tags[0]}$suffix" --format '{{.Manifest.Digest}}')
-            echo "$variant-digest=$digest" >> "$GITHUB_OUTPUT"
+            digest=$(cat "image/lrclib-mirror-$variant.digest")
+            for tag in "${tags[@]}"; do
+              skopeo copy -q --all --preserve-digests "oci-archive:image/lrclib-mirror-$variant.tar" "docker://$IMAGE:$tag$suffix"
+              pushed=$(skopeo inspect --raw "docker://$IMAGE:$tag$suffix" | sha256sum | cut -d' ' -f1)
+              if [[ "sha256:$pushed" != "$digest" ]]; then
+                echo "::error::$IMAGE:$tag$suffix is sha256:$pushed, not the built $digest"
+                exit 1
+              fi
+            done
             echo "Pushed \`$IMAGE\` ($variant): ${tags[*]/%/$suffix}, digest \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
             echo >> "$GITHUB_STEP_SUMMARY"
-            # The image's SBOM, for the signed attestation below.
-            SYFT_CHECK_FOR_APP_UPDATE=false syft scan -q --platform linux/amd64 "registry:$IMAGE@$digest" \
-              -o "spdx-json=$RUNNER_TEMP/sbom-$variant.spdx.json"
           done
-      # Signed with GitHub's Sigstore identity of this workflow: `gh attestation verify` checks a file or an image was
-      # built here. Provenance of each image (its index) and of the archives, and the SBOM of each. The images'
-      # attestations are pushed to the registry too.
+
+  # Signed with GitHub's Sigstore identity of this workflow: `gh attestation verify` checks an image was built here.
+  # Provenance of each image (its index) and its SBOM, also pushed to the registry.
+  attest-image:
+    name: Attest the images
+    needs: [image-build, image-push]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oci-images
+          path: image
+      # actions/attest pushes the attestations with docker's credentials.
+      - name: Log in to the registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
       - name: Attest the provenance of the glibc image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.gnu-digest }}
+          subject-digest: ${{ needs.image-build.outputs.gnu-digest }}
           push-to-registry: true
           # Storage records are for repositories of organizations only.
           create-storage-record: false
@@ -164,80 +334,84 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.gnu-digest }}
-          sbom-path: ${{ runner.temp }}/sbom-gnu.spdx.json
+          subject-digest: ${{ needs.image-build.outputs.gnu-digest }}
+          sbom-path: image/sbom-gnu.spdx.json
           push-to-registry: true
           create-storage-record: false
       - name: Attest the provenance of the musl image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.musl-digest }}
+          subject-digest: ${{ needs.image-build.outputs.musl-digest }}
           push-to-registry: true
           create-storage-record: false
       - name: Attest the SBOM of the musl image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.musl-digest }}
-          sbom-path: ${{ runner.temp }}/sbom-musl.spdx.json
+          subject-digest: ${{ needs.image-build.outputs.musl-digest }}
+          sbom-path: image/sbom-musl.spdx.json
           push-to-registry: true
           create-storage-record: false
-      - name: Attest the provenance of the archives
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: out/*.tar.gz
-      - name: Attest the SBOM of lrclib-mirror-x86_64-linux-gnu.tar.gz
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: out/lrclib-mirror-x86_64-linux-gnu.tar.gz
-          sbom-path: out/lrclib-mirror-x86_64-linux-gnu.tar.gz.spdx.json
-      - name: Attest the SBOM of lrclib-mirror-x86_64-linux-musl.tar.gz
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: out/lrclib-mirror-x86_64-linux-musl.tar.gz
-          sbom-path: out/lrclib-mirror-x86_64-linux-musl.tar.gz.spdx.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist
-          path: out/*
-          if-no-files-found: error
-          retention-days: 3
 
-  upload:
-    name: Sign and upload
-    needs: [build]
+  # The checksums of the release files and their signature.
+  sign:
+    name: Sign
+    needs: [gate, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release
+    permissions: {}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: release
-      - name: Import the signing key
-        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
-        with:
-          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          passphrase: ${{ secrets.GPG_PASSPHRASE }}
-      - name: Checksums and signature
-        working-directory: release
-        run: |
-          sha256sum -- * > SHA256SUMS
-          gpg --batch --yes --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS
-          cat SHA256SUMS
-      - name: Generate GitHub token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: generate-token
-        with:
-          client-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-      - name: Upload to the release
+      # The script from the commit being published, fetched without a token (the repository is public).
+      - name: Get the signing script
         env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: >-
+          curl -fsSL -o "$RUNNER_TEMP/sign-release.sh"
+          "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$COMMIT/scripts/sign-release.sh"
+      - name: Sign
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
           set -euo pipefail
+          gpg --batch --import <<<"$GPG_PRIVATE_KEY"
+          bash "$RUNNER_TEMP/sign-release.sh" release signatures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signatures
+          path: signatures
+          if-no-files-found: error
+          retention-days: 1
+
+  upload:
+    name: Upload
+    needs: [gate, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signatures
+          path: signatures
+      - name: Upload to the release
+        run: |
+          set -euo pipefail
+          cp signatures/SHA256SUMS signatures/SHA256SUMS.asc release/
           gh release upload "$TAG" release/* --clobber
           # Files a newer build no longer has.
           gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r name; do

@@ -13,7 +13,7 @@ There are no versions: the builds follow `main`.
   pushes them to `ghcr.io/nikarh/lrclib-mirror` (glibc under the plain tags, musl under the same tags with `-musl`)
   with BuildKit's SBOM and provenance attestations, signs GitHub attestations of the provenance and the SBOM of each
   image (pushed to the registry too) and each archive, writes `SHA256SUMS` and its GPG signature, and uploads them
-  with both archives and their SBOMs.
+  with both archives and their SBOMs. It publishes only a tag whose commit is on `main`.
 
 | Asset | Contents |
 | --- | --- |
@@ -26,19 +26,25 @@ Each archive is flat: `lrclib-mirror`, `LICENSE-MIT`, `LICENSE-APACHE`, `README.
 `LICENSE-lrclib-homepage`, the MIT licenses of LRCLIB's server (code ported to this crate) and web search
 (reimplemented in `web/`).
 
-Dependabot's pull requests (actions, Docker base images) are merged by **Auto-merge** once every required check is
-green.
+Dependabot proposes an update (actions, Docker base images) only once it is a week old. **Auto-merge** merges its
+pull requests once every required check is green, except updates of GitHub Actions, which are merged by hand.
+
+## Credentials
+
+The workflows act with their own `GITHUB_TOKEN`, which is good for one repository and one run: no credential outlives
+a run or reaches another repository. Its events start no workflows, so Latest calls Publish itself.
+
+Publish keeps the tools apart from the credentials, one per job: the build (cargo, npm, zig, syft) and the image build
+and checks run with a read-only token and no secrets; the attestations (GitHub's OIDC token), the image push
+(`packages: write`, skopeo), the signing (the GPG key and no token at all, `scripts/sign-release.sh`) and the upload
+(`contents: write`, gh) each get only what they need, and run nothing else.
 
 ## One-time setup
 
-The workflows act as the GitHub App `nikarh-release-bot` (*Contents* and *Pull requests* read & write), installed on
-the repository, to move the release tag and update the release. The `release` environment allows the `main` branch
-and holds:
+The `release` environment allows the `main` branch and holds the signing key, used by Publish's sign job alone:
 
 | Secret | Value |
 | --- | --- |
-| `APP_CLIENT_ID` | The app's client ID |
-| `APP_PRIVATE_KEY` | A private key of the app (PEM) |
 | `GPG_PRIVATE_KEY` | The armored secret signing key |
 | `GPG_PASSPHRASE` | Its passphrase |
 

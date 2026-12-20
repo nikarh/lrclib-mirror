@@ -3,7 +3,8 @@ name: Latest
 # Keeps the `v2` release ("Latest") at the tip of main: on every push the tag moves to the new commit and Publish
 # builds, signs and uploads the files, and pushes the `v2` and `main` images. There are no versioned releases. (The
 # `v1` release and image are the previous version, built from an SQLite copy of the dump: they stay as they were, see
-# the README.)
+# the README.) The tag and the release are moved with GITHUB_TOKEN, whose events start no workflows: Publish is called
+# from here.
 on:
   push:
     branches:
@@ -23,28 +24,27 @@ jobs:
     if: github.repository_owner == 'nikarh'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: release
+    permissions:
+      contents: write
     steps:
+      # Only the script, which runs nothing but gh.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Generate GitHub token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: generate-token
         with:
-          client-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          sparse-checkout: scripts
+          persist-credentials: false
       - name: Move the tag and update the release
         env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: scripts/rolling-release.sh v2 "Latest (${GITHUB_SHA:0:7})" --latest
 
   publish:
     name: Publish
     needs: tag
-    # Publish pushes the images and signs attestations of them and the release files (a called workflow gets no more
-    # than this).
+    # Publish uploads the files, pushes the images and attests them: a called workflow gets no more permissions than
+    # these.
     permissions:
-      contents: read
+      contents: write
       packages: write
       id-token: write
       attestations: write
